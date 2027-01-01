@@ -12,3 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = 'mrjd-launcher'
+include ':app'
