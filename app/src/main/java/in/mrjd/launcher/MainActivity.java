@@ -65,6 +65,11 @@ public class MainActivity extends Activity {
         if (i != null) startActivity(i);
     }
 
+    private List<ResolveInfo> installed() {
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        return getPackageManager().queryIntentActivities(main, 0);
+    }
+
     private View cell(ResolveInfo r, boolean label) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
@@ -112,6 +117,7 @@ public class MainActivity extends Activity {
                 else if (vy > 800) Panel.show(MainActivity.this);
                 return true;
             }
+
             @Override
             public void onLongPress(MotionEvent e) {
                 startActivity(Intent.createChooser(
@@ -172,7 +178,7 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-        private void menu(View v, String p) {
+    private void menu(View v, String p) {
         PopupMenu m = new PopupMenu(this, v);
         m.getMenu().add("Dock mein add");
         m.getMenu().add("Hide");
@@ -184,7 +190,7 @@ public class MainActivity extends Activity {
                 if (!d.contains(p) && d.size() < 5) d.add(p);
                 else Toast.makeText(this, "Already hai ya dock full hai",
                         Toast.LENGTH_SHORT).show();
-                prefs.edit().putString("dock", String.join(",", d)).apply();
+                saveDock(d);
             } else if (choice.equals("Hide")) {
                 Set<String> h = new HashSet<>(prefs.getStringSet("hidden", new HashSet<>()));
                 h.add(p);
@@ -197,6 +203,10 @@ public class MainActivity extends Activity {
             return true;
         });
         m.show();
+    }
+
+    private void saveDock(List<String> d) {
+        prefs.edit().putString("dock", String.join(",", d)).apply();
     }
 
     private List<String> dockList() {
@@ -215,16 +225,16 @@ public class MainActivity extends Activity {
         List<String> d = new ArrayList<>();
         for (Intent i : defaults) {
             ResolveInfo r = getPackageManager().resolveActivity(i, 0);
-            if (r != null && getPackageManager().getLaunchIntentForPackage(pkg(r)) != null)
+            if (r != null && getPackageManager().getLaunchIntentForPackage(pkg(r)) != null) {
                 d.add(pkg(r));
+            }
         }
         return d;
     }
 
     private void loadDock() {
         dock.removeAllViews();
-        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> found = getPackageManager().queryIntentActivities(main, 0);
+        List<ResolveInfo> found = installed();
         for (String p : dockList()) {
             for (ResolveInfo r : found) {
                 if (!pkg(r).equals(p)) continue;
@@ -233,7 +243,7 @@ public class MainActivity extends Activity {
                 c.setOnLongClickListener(v -> {
                     List<String> d = dockList();
                     d.remove(p);
-                    prefs.edit().putString("dock", String.join(",", d)).apply();
+                    saveDock(d);
                     loadDock();
                     return true;
                 });
@@ -263,8 +273,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadApps() {
-        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> found = getPackageManager().queryIntentActivities(main, 0);
+        List<ResolveInfo> found = installed();
         found.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));
         Set<String> hidden = prefs.getStringSet("hidden", new HashSet<>());
         all.clear();
@@ -279,7 +288,9 @@ public class MainActivity extends Activity {
         String q = search.getText().toString().toLowerCase();
         shown.clear();
         for (ResolveInfo r : all) {
-            if (r.loadLabel(getPackageManager()).toString().toLowerCase().contains(q)) shown.add(r);
+            if (r.loadLabel(getPackageManager()).toString().toLowerCase().contains(q)) {
+                shown.add(r);
+            }
         }
         adapter.notifyDataSetChanged();
     }
@@ -289,8 +300,3 @@ public class MainActivity extends Activity {
         openDrawer(false);
     }
 }
-
-    private List<String> dockList() {
-        String saved = prefs.getString("dock", null);
-        if (saved != null) {
-            List<String> d = new ArrayList
