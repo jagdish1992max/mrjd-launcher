@@ -275,27 +275,124 @@ public class MainActivity extends Activity {
         prefs.edit().putString("home", String.join(",", h)).apply();
     }
 
+    private ResolveInfo find(List<ResolveInfo> found, String p) {
+        for (ResolveInfo r : found) {
+            if (pkg(r).equals(p)) return r;
+        }
+        return null;
+    }
+
     private void loadHome() {
         homeGrid.removeAllViews();
         List<ResolveInfo> found = installed();
+        List<String> items = homeList();
         int width = (getResources().getDisplayMetrics().widthPixels - dp(28)) / 4;
-        for (String p : homeList()) {
-            for (ResolveInfo r : found) {
-                if (!pkg(r).equals(p)) continue;
-                View c = cell(r, true);
-                c.setPadding(0, 0, 0, dp(18));
-                c.setOnClickListener(v -> launch(p));
-                c.setOnLongClickListener(v -> {
-                    List<String> h = homeList();
-                    h.remove(p);
-                    saveHome(h);
-                    loadHome();
-                    return true;
-                });
-                homeGrid.addView(c, new ViewGroup.LayoutParams(width, -2));
-                break;
+        for (int i = 0; i < items.size(); i++) {
+            final int index = i;
+            final String item = items.get(i);
+            final boolean folder = item.contains("|");
+            View c;
+            if (folder) {
+                c = folderCell(found, item);
+                c.setOnClickListener(v -> openFolder(index));
+            } else {
+                ResolveInfo r = find(found, item);
+                if (r == null) continue;
+                c = cell(r, true);
+                c.setOnClickListener(v -> launch(item));
+            }
+            c.setPadding(0, 0, 0, dp(18));
+            c.setOnLongClickListener(v -> {
+                homeMenu(v, index, folder, found);
+                return true;
+            });
+            homeGrid.addView(c, new ViewGroup.LayoutParams(width, -2));
+        }
+    }
+
+    private View folderCell(List<ResolveInfo> found, String item) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER);
+        GridLayout mini = new GridLayout(this);
+        mini.setColumnCount(2);
+        mini.setBackground(glass(16));
+        mini.setPadding(dp(5), dp(5), dp(5), dp(5));
+        int count = 0;
+        for (String p : item.split("[|]")) {
+            ResolveInfo r = find(found, p);
+            if (r == null || count == 4) continue;
+            ImageView icon = new ImageView(this);
+            icon.setImageDrawable(r.loadIcon(getPackageManager()));
+            mini.addView(icon, new ViewGroup.LayoutParams(dp(22), dp(22)));
+            count++;
+        }
+        c.addView(mini, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        c.addView(text("Folder", 12), new LinearLayout.LayoutParams(-1, -2));
+        return c;
+    }
+
+    private void homeMenu(View v, int index, boolean folder, List<ResolveInfo> found) {
+        PopupMenu m = new PopupMenu(this, v);
+        m.getMenu().add(0, 1000, 0, folder ? "Folder hatao" : "Home se hatao");
+        List<String> items = homeList();
+        if (!folder) {
+            for (int j = 0; j < items.size(); j++) {
+                if (j == index) continue;
+                String[] parts = items.get(j).split("[|]");
+                ResolveInfo r = find(found, parts[0]);
+                if (r == null || parts.length >= 9) continue;
+                String type = parts.length > 1 ? "Folder: " : "Folder banao: ";
+                m.getMenu().add(0, j, 0, type + r.loadLabel(getPackageManager()));
             }
         }
+        m.setOnMenuItemClickListener(choice -> {
+            List<String> h = homeList();
+            int target = choice.getItemId();
+            if (target != 1000) h.set(target, h.get(target) + "|" + h.get(index));
+            h.remove(index);
+            saveHome(h);
+            loadHome();
+            return true;
+        });
+        m.show();
+    }
+
+    private void openFolder(int index) {
+        android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(3);
+        g.setBackground(glass(30));
+        g.setPadding(dp(12), dp(20), dp(12), dp(8));
+        List<ResolveInfo> found = installed();
+        for (String p : homeList().get(index).split("[|]")) {
+            ResolveInfo r = find(found, p);
+            if (r == null) continue;
+            View c = cell(r, true);
+            c.setPadding(0, 0, 0, dp(14));
+            c.setOnClickListener(v -> {
+                d.dismiss();
+                launch(p);
+            });
+            c.setOnLongClickListener(v -> {
+                List<String> h = homeList();
+                List<String> inside = new ArrayList<>(Arrays.asList(h.get(index).split("[|]")));
+                inside.remove(p);
+                h.set(index, String.join("|", inside));
+                if (inside.isEmpty()) h.remove(index);
+                h.add(p);
+                saveHome(h);
+                d.dismiss();
+                loadHome();
+                return true;
+            });
+            g.addView(c, new ViewGroup.LayoutParams(dp(88), -2));
+        }
+        d.setContentView(g);
+        d.getWindow().setBackgroundDrawable(
+                new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        d.show();
     }
 
     private void openDrawer(boolean open) {
