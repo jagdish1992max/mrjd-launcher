@@ -172,7 +172,7 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    private void menu(View v, String p) {
+        private void menu(View v, String p) {
         PopupMenu m = new PopupMenu(this, v);
         m.getMenu().add("Dock mein add");
         m.getMenu().add("Hide");
@@ -198,6 +198,97 @@ public class MainActivity extends Activity {
         });
         m.show();
     }
+
+    private List<String> dockList() {
+        String saved = prefs.getString("dock", null);
+        if (saved != null) {
+            List<String> d = new ArrayList<>(Arrays.asList(saved.split(",")));
+            d.remove("");
+            return d;
+        }
+        Intent[] defaults = {
+                new Intent(Intent.ACTION_DIAL),
+                new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+                new Intent(Intent.ACTION_VIEW, Uri.parse("https://google.com")),
+                new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+        };
+        List<String> d = new ArrayList<>();
+        for (Intent i : defaults) {
+            ResolveInfo r = getPackageManager().resolveActivity(i, 0);
+            if (r != null && getPackageManager().getLaunchIntentForPackage(pkg(r)) != null)
+                d.add(pkg(r));
+        }
+        return d;
+    }
+
+    private void loadDock() {
+        dock.removeAllViews();
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> found = getPackageManager().queryIntentActivities(main, 0);
+        for (String p : dockList()) {
+            for (ResolveInfo r : found) {
+                if (!pkg(r).equals(p)) continue;
+                View c = cell(r, false);
+                c.setOnClickListener(v -> launch(p));
+                c.setOnLongClickListener(v -> {
+                    List<String> d = dockList();
+                    d.remove(p);
+                    prefs.edit().putString("dock", String.join(",", d)).apply();
+                    loadDock();
+                    return true;
+                });
+                dock.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
+                break;
+            }
+        }
+    }
+
+    private void openDrawer(boolean open) {
+        search.setText("");
+        drawer.setVisibility(open ? View.VISIBLE : View.GONE);
+        home.setVisibility(open ? View.GONE : View.VISIBLE);
+        if (open) drawer.requestFocus();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        loadApps();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openDrawer(false);
+    }
+
+    private void loadApps() {
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> found = getPackageManager().queryIntentActivities(main, 0);
+        found.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));
+        Set<String> hidden = prefs.getStringSet("hidden", new HashSet<>());
+        all.clear();
+        for (ResolveInfo r : found) {
+            if (!hidden.contains(pkg(r)) && !pkg(r).equals(getPackageName())) all.add(r);
+        }
+        filter();
+        loadDock();
+    }
+
+    private void filter() {
+        String q = search.getText().toString().toLowerCase();
+        shown.clear();
+        for (ResolveInfo r : all) {
+            if (r.loadLabel(getPackageManager()).toString().toLowerCase().contains(q)) shown.add(r);
+        }
+        adapter.notifyDataSetChanged();
+    }
+
+    @Override
+    public void onBackPressed() {
+        openDrawer(false);
+    }
+}
 
     private List<String> dockList() {
         String saved = prefs.getString("dock", null);
