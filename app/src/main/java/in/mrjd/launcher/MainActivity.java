@@ -30,6 +30,16 @@ public class MainActivity extends Activity {
     private AppWidgetHost host;
     private FrameLayout wheel;
     private TextView handle, note;
+    private View edge;
+    private int edgeColor;
+    private final android.os.Handler handler = new android.os.Handler();
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            updateEdge();
+            handler.postDelayed(this, 3000);
+        }
+    };
     private String letter = "";
     private final Set<String> notified = new HashSet<>();
 
@@ -228,6 +238,9 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.addView(home);
         root.addView(drawer);
+        edge = new View(this);
+        edge.setVisibility(View.GONE);
+        root.addView(edge, new FrameLayout.LayoutParams(-1, -1));
 
         handle = text("◉", 22);
         handle.setBackground(glass(28));
@@ -502,7 +515,7 @@ public class MainActivity extends Activity {
 
     private void settingsMenu() {
         String[] options = {"Wallpaper", "Widget lagao", "Widget hatao",
-                "Icon size", "Drawer grid 4 / 5", "Hidden apps wapas", "Wheel left / right", "Note likho"};
+                "Icon size", "Drawer grid 4 / 5", "Hidden apps wapas", "Wheel left / right", "Note likho", "Edge lighting on/off"};
         new AlertDialog.Builder(this).setTitle("MRJD Settings")
                 .setItems(options, (d, i) -> {
             if (i == 0) {
@@ -525,8 +538,11 @@ public class MainActivity extends Activity {
             } else if (i == 6) {
                 prefs.edit().putBoolean("left", !prefs.getBoolean("left", false)).apply();
                 recreate();
-            } else {
+            } else if (i == 7) {
                 editNote();
+            } else {
+                prefs.edit().putBoolean("edge", !prefs.getBoolean("edge", true)).apply();
+                updateEdge();
             }
         }).show();
     }
@@ -601,6 +617,52 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         host.stopListening();
+    }
+
+    private void updateEdge() {
+        int battery = ((android.os.BatteryManager) getSystemService(BATTERY_SERVICE))
+                .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        boolean alert = false;
+        if (NotifService.instance != null) {
+            for (StatusBarNotification n : NotifService.instance.getActiveNotifications()) {
+                if (!n.isOngoing()) alert = true;
+            }
+        }
+        int color = battery <= 20 ? 0xFF3B30 : alert ? 0x00D4FF : 0;
+        if (!prefs.getBoolean("edge", true)) color = 0;
+        if (color == 0) {
+            edge.clearAnimation();
+            edge.setVisibility(View.GONE);
+            edgeColor = 0;
+            return;
+        }
+        if (color == edgeColor) return;
+        edgeColor = color;
+        int[] widths = {14, 8, 3};
+        int[] alphas = {0x33000000, 0x66000000, 0xFF000000};
+        GradientDrawable[] rings = new GradientDrawable[3];
+        for (int i = 0; i < 3; i++) {
+            rings[i] = new GradientDrawable();
+            rings[i].setColor(Color.TRANSPARENT);
+            rings[i].setCornerRadius(dp(30));
+            rings[i].setStroke(dp(widths[i]), alphas[i] | color);
+        }
+        edge.setBackground(new LayerDrawable(rings));
+        edge.setVisibility(View.VISIBLE);
+        android.view.animation.AlphaAnimation pulse =
+                new android.view.animation.AlphaAnimation(0.25f, 1f);
+        pulse.setDuration(1200);
+        pulse.setRepeatCount(-1);
+        pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
+        edge.startAnimation(pulse);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(tick);
+        edge.clearAnimation();
+        edgeColor = 0;
     }
 
     private void showNote() {
@@ -688,6 +750,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         loadApps();
+        handler.post(tick);
     }
 
     @Override
