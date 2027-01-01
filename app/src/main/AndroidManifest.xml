@@ -7,7 +7,9 @@
         </intent>
     </queries>
 
-    <application android:label="MRJD Launcher">
+        <application
+        android:label="MRJD Launcher"
+        android:icon="@drawable/ic_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"
