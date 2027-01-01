@@ -129,7 +129,10 @@ public class MainActivity extends Activity {
         });
 
         root.addView(time);
-        root.addView(clock("EEEE, d MMMM", 16));
+                TextClock date = clock("EEEE, d MMMM  ▼", 16);
+        date.setPadding(dp(20), dp(8), dp(20), dp(8));
+        date.setOnClickListener(v -> Panel.show(this));
+        root.addView(date);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.setMargins(0, dp(16), 0, dp(12));
         root.addView(search, sp);
