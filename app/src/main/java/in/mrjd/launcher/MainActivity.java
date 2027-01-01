@@ -4,9 +4,11 @@ import android.app.Activity;
 import android.content.*;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
-import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
+import android.provider.Settings;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -17,6 +19,7 @@ public class MainActivity extends Activity {
     private final List<ResolveInfo> shown = new ArrayList<>();
     private BaseAdapter adapter;
     private EditText search;
+    private LinearLayout home, drawer, dock;
     private SharedPreferences prefs;
 
     private int dp(int v) {
@@ -32,6 +35,16 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    private TextView text(String s, int size) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setShadowLayer(8, 0, 2, 0xCC000000);
+        return t;
+    }
+
     private TextClock clock(String format, int size) {
         TextClock c = new TextClock(this);
         c.setFormat12Hour(format);
@@ -43,25 +56,80 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    private String pkg(ResolveInfo r) {
+        return r.activityInfo.packageName;
+    }
+
+    private void launch(String p) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(p);
+        if (i != null) startActivity(i);
+    }
+
+    private View cell(ResolveInfo r, boolean label) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER);
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(r.loadIcon(getPackageManager()));
+        c.addView(icon, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        if (label) {
+            TextView name = text(r.loadLabel(getPackageManager()).toString(), 12);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            c.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        }
+        return c;
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("mrjd", MODE_PRIVATE);
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setFitsSystemWindows(true);
-        root.setFocusableInTouchMode(true);
-        root.setPadding(dp(14), dp(20), dp(14), dp(14));
+        home = new LinearLayout(this);
+        home.setOrientation(LinearLayout.VERTICAL);
+        home.setFitsSystemWindows(true);
+        home.setPadding(dp(14), dp(40), dp(14), dp(14));
+        home.addView(clock("h:mm", 72));
+        home.addView(clock("EEEE, d MMMM", 16));
+        home.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        home.addView(text("︿", 18));
 
-        TextClock time = clock("h:mm", 72);
-        time.setOnClickListener(v -> startActivity(
-                Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")));
-        time.setOnLongClickListener(v -> {
-            prefs.edit().remove("hidden").apply();
-            loadApps();
+        dock = new LinearLayout(this);
+        dock.setBackground(glass(32));
+        dock.setPadding(dp(8), dp(14), dp(8), dp(14));
+        home.addView(dock, new LinearLayout.LayoutParams(-1, -2));
+
+        GestureDetector swipe = new GestureDetector(this,
+                new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                if (vy < -800) openDrawer(true);
+                else if (vy > 800) Panel.show(MainActivity.this);
+                return true;
+            }
+            @Override
+            public void onLongPress(MotionEvent e) {
+                startActivity(Intent.createChooser(
+                        new Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"));
+            }
+        });
+        home.setOnTouchListener((v, e) -> {
+            swipe.onTouchEvent(e);
             return true;
         });
+
+        drawer = new LinearLayout(this);
+        drawer.setOrientation(LinearLayout.VERTICAL);
+        drawer.setFitsSystemWindows(true);
+        drawer.setFocusableInTouchMode(true);
+        drawer.setBackgroundColor(0x99000000);
+        drawer.setPadding(dp(14), dp(16), dp(14), dp(8));
+        drawer.setVisibility(View.GONE);
 
         search = new EditText(this);
         search.setHint("Search apps");
@@ -79,98 +147,59 @@ public class MainActivity extends Activity {
         GridView grid = new GridView(this);
         grid.setNumColumns(4);
         grid.setVerticalSpacing(dp(18));
-        grid.setBackground(glass(30));
-        grid.setPadding(dp(6), dp(18), dp(6), dp(18));
-
+        grid.setPadding(0, dp(18), 0, dp(18));
         adapter = new BaseAdapter() {
             public int getCount() { return shown.size(); }
             public Object getItem(int p) { return shown.get(p); }
             public long getItemId(int p) { return p; }
             public View getView(int p, View old, ViewGroup parent) {
-                LinearLayout cell = new LinearLayout(MainActivity.this);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setGravity(Gravity.CENTER);
-
-                ImageView icon = new ImageView(MainActivity.this);
-                icon.setImageDrawable(shown.get(p).loadIcon(getPackageManager()));
-                icon.setOutlineProvider(new ViewOutlineProvider() {
-                    public void getOutline(View v, Outline o) {
-                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(16));
-                    }
-                });
-                icon.setClipToOutline(true);
-
-                TextView name = new TextView(MainActivity.this);
-                name.setText(shown.get(p).loadLabel(getPackageManager()));
-                name.setTextColor(Color.WHITE);
-                name.setTextSize(12);
-                name.setSingleLine(true);
-                name.setEllipsize(TextUtils.TruncateAt.END);
-                name.setGravity(Gravity.CENTER);
-                name.setShadowLayer(8, 0, 2, 0xCC000000);
-
-                cell.addView(icon, new LinearLayout.LayoutParams(dp(54), dp(54)));
-                cell.addView(name, new LinearLayout.LayoutParams(-1, -2));
-                return cell;
+                return cell(shown.get(p), true);
             }
         };
         grid.setAdapter(adapter);
-        grid.setOnItemClickListener((p, v, pos, id) -> {
-            Intent i = getPackageManager().getLaunchIntentForPackage(
-                    shown.get(pos).activityInfo.packageName);
-            if (i != null) startActivity(i);
-        });
+        grid.setOnItemClickListener((p, v, pos, id) -> launch(pkg(shown.get(pos))));
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
-            Set<String> hidden = new HashSet<>(prefs.getStringSet("hidden", new HashSet<>()));
-            hidden.add(shown.get(pos).activityInfo.packageName);
-            prefs.edit().putStringSet("hidden", hidden).apply();
-            loadApps();
+            menu(v, pkg(shown.get(pos)));
             return true;
         });
 
-        root.addView(time);
-                TextClock date = clock("EEEE, d MMMM  ▼", 16);
-        date.setPadding(dp(20), dp(8), dp(20), dp(8));
-        date.setOnClickListener(v -> Panel.show(this));
-        root.addView(date);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.setMargins(0, dp(16), 0, dp(12));
-        root.addView(search, sp);
-        root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        drawer.addView(search, new LinearLayout.LayoutParams(-1, -2));
+        drawer.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        FrameLayout root = new FrameLayout(this);
+        root.addView(home);
+        root.addView(drawer);
         setContentView(root);
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        search.setText("");
-        loadApps();
+    private void menu(View v, String p) {
+        PopupMenu m = new PopupMenu(this, v);
+        m.getMenu().add("Dock mein add");
+        m.getMenu().add("Hide");
+        m.getMenu().add("App info");
+        m.setOnMenuItemClickListener(item -> {
+            String choice = item.getTitle().toString();
+            if (choice.equals("Dock mein add")) {
+                List<String> d = dockList();
+                if (!d.contains(p) && d.size() < 5) d.add(p);
+                else Toast.makeText(this, "Already hai ya dock full hai",
+                        Toast.LENGTH_SHORT).show();
+                prefs.edit().putString("dock", String.join(",", d)).apply();
+            } else if (choice.equals("Hide")) {
+                Set<String> h = new HashSet<>(prefs.getStringSet("hidden", new HashSet<>()));
+                h.add(p);
+                prefs.edit().putStringSet("hidden", h).apply();
+            } else {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + p)));
+            }
+            loadApps();
+            return true;
+        });
+        m.show();
     }
 
-    private void loadApps() {
-        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> found = getPackageManager().queryIntentActivities(main, 0);
-        found.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));
-        Set<String> hidden = prefs.getStringSet("hidden", new HashSet<>());
-        all.clear();
-        for (ResolveInfo r : found) {
-            String pkg = r.activityInfo.packageName;
-            if (!hidden.contains(pkg) && !pkg.equals(getPackageName())) all.add(r);
-        }
-        filter();
-    }
-
-    private void filter() {
-        String q = search.getText().toString().toLowerCase();
-        shown.clear();
-        for (ResolveInfo r : all) {
-            if (r.loadLabel(getPackageManager()).toString().toLowerCase().contains(q)) shown.add(r);
-        }
-        adapter.notifyDataSetChanged();
-    }
-
-    @Override
-    public void onBackPressed() {
-        search.setText("");
-    }
-}
+    private List<String> dockList() {
+        String saved = prefs.getString("dock", null);
+        if (saved != null) {
+            List<String> d = new ArrayList
