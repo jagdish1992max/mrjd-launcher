@@ -13,6 +13,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+            - run: |
+          test -n "$KEY" || { echo "SIGNING_KEY secret missing"; exit 1; }
+          echo "$KEY" | base64 -d > mrjd.p12
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
       - run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
