@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application' version '8.5.2'
+}
+
+android {
+    namespace 'in.mrjd.launcher'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'in.mrjd.launcher'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        debug {
+            storeFile rootProject.file('mrjd.p12')
+            storeType 'pkcs12'
+            storePassword 'android'
+            keyAlias 'mrjd'
+            keyPassword 'android'
+        }
+    }
+}
