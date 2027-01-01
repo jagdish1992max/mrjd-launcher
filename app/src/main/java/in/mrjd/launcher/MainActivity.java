@@ -21,6 +21,7 @@ public class MainActivity extends Activity {
     private EditText search;
     private LinearLayout home, drawer, dock;
     private SharedPreferences prefs;
+    private GridLayout homeGrid;
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density);
@@ -101,7 +102,10 @@ public class MainActivity extends Activity {
         home.setPadding(dp(14), dp(40), dp(14), dp(14));
         home.addView(clock("h:mm", 72));
         home.addView(clock("EEEE, d MMMM", 16));
-        home.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        homeGrid = new GridLayout(this);
+        homeGrid.setColumnCount(4);
+        homeGrid.setPadding(0, dp(24), 0, 0);
+        home.addView(homeGrid, new LinearLayout.LayoutParams(-1, 0, 1));
         home.addView(text("︿", 18));
 
         dock = new LinearLayout(this);
@@ -180,12 +184,19 @@ public class MainActivity extends Activity {
 
     private void menu(View v, String p) {
         PopupMenu m = new PopupMenu(this, v);
+        m.getMenu().add("Home pe add");
         m.getMenu().add("Dock mein add");
         m.getMenu().add("Hide");
         m.getMenu().add("App info");
         m.setOnMenuItemClickListener(item -> {
             String choice = item.getTitle().toString();
-            if (choice.equals("Dock mein add")) {
+            if (choice.equals("Home pe add")) {
+                List<String> h = homeList();
+                if (!h.contains(p) && h.size() < 16) h.add(p);
+                else Toast.makeText(this, "Already hai ya home full hai",
+                        Toast.LENGTH_SHORT).show();
+                saveHome(h);
+            } else if (choice.equals("Dock mein add")) {
                 List<String> d = dockList();
                 if (!d.contains(p) && d.size() < 5) d.add(p);
                 else Toast.makeText(this, "Already hai ya dock full hai",
@@ -253,6 +264,40 @@ public class MainActivity extends Activity {
         }
     }
 
+    private List<String> homeList() {
+        List<String> h = new ArrayList<>(
+                Arrays.asList(prefs.getString("home", "").split(",")));
+        h.remove("");
+        return h;
+    }
+
+    private void saveHome(List<String> h) {
+        prefs.edit().putString("home", String.join(",", h)).apply();
+    }
+
+    private void loadHome() {
+        homeGrid.removeAllViews();
+        List<ResolveInfo> found = installed();
+        int width = (getResources().getDisplayMetrics().widthPixels - dp(28)) / 4;
+        for (String p : homeList()) {
+            for (ResolveInfo r : found) {
+                if (!pkg(r).equals(p)) continue;
+                View c = cell(r, true);
+                c.setPadding(0, 0, 0, dp(18));
+                c.setOnClickListener(v -> launch(p));
+                c.setOnLongClickListener(v -> {
+                    List<String> h = homeList();
+                    h.remove(p);
+                    saveHome(h);
+                    loadHome();
+                    return true;
+                });
+                homeGrid.addView(c, new ViewGroup.LayoutParams(width, -2));
+                break;
+            }
+        }
+    }
+
     private void openDrawer(boolean open) {
         search.setText("");
         drawer.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -282,6 +327,7 @@ public class MainActivity extends Activity {
         }
         filter();
         loadDock();
+        loadHome();
     }
 
     private void filter() {
