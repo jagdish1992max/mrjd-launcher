@@ -14,3 +14,12 @@ android {
         versionName '1.0'
     }
 }
+    signingConfigs {
+        debug {
+            storeFile rootProject.file('mrjd.p12')
+            storeType 'pkcs12'
+            storePassword 'android'
+            keyAlias 'mrjd'
+            keyPassword 'android'
+        }
+    }
