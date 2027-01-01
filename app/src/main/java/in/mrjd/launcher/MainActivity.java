@@ -1,6 +1,10 @@
 package in.mrjd.launcher;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.appwidget.*;
+import android.graphics.drawable.LayerDrawable;
+import android.service.notification.StatusBarNotification;
 import android.content.*;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
@@ -22,6 +26,9 @@ public class MainActivity extends Activity {
     private LinearLayout home, drawer, dock;
     private SharedPreferences prefs;
     private GridLayout homeGrid;
+    private LinearLayout widgetBox;
+    private AppWidgetHost host;
+    private final Set<String> notified = new HashSet<>();
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density);
@@ -77,7 +84,17 @@ public class MainActivity extends Activity {
         c.setGravity(Gravity.CENTER);
         ImageView icon = new ImageView(this);
         icon.setImageDrawable(r.loadIcon(getPackageManager()));
-        c.addView(icon, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        int size = dp(prefs.getInt("icon", 54));
+        if (notified.contains(pkg(r))) {
+            GradientDrawable dot = new GradientDrawable();
+            dot.setShape(GradientDrawable.OVAL);
+            dot.setColor(0xFFFF3B30);
+            LayerDrawable layer = new LayerDrawable(new GradientDrawable[]{dot});
+            layer.setLayerSize(0, dp(13), dp(13));
+            layer.setLayerGravity(0, Gravity.TOP | Gravity.END);
+            icon.setForeground(layer);
+        }
+        c.addView(icon, new LinearLayout.LayoutParams(size, size));
         if (label) {
             TextView name = text(r.loadLabel(getPackageManager()).toString(), 12);
             name.setSingleLine(true);
@@ -91,6 +108,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("mrjd", MODE_PRIVATE);
+        host = new AppWidgetHost(this, 1);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         w.setStatusBarColor(Color.TRANSPARENT);
@@ -102,6 +120,8 @@ public class MainActivity extends Activity {
         home.setPadding(dp(14), dp(40), dp(14), dp(14));
         home.addView(clock("h:mm", 72));
         home.addView(clock("EEEE, d MMMM", 16));
+        widgetBox = new LinearLayout(this);
+        home.addView(widgetBox, new LinearLayout.LayoutParams(-1, -2));
         homeGrid = new GridLayout(this);
         homeGrid.setColumnCount(4);
         homeGrid.setPadding(0, dp(24), 0, 0);
@@ -124,8 +144,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onLongPress(MotionEvent e) {
-                startActivity(Intent.createChooser(
-                        new Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"));
+                settingsMenu();
             }
         });
         home.setOnTouchListener((v, e) -> {
@@ -155,7 +174,7 @@ public class MainActivity extends Activity {
         });
 
         GridView grid = new GridView(this);
-        grid.setNumColumns(4);
+        grid.setNumColumns(prefs.getInt("cols", 4));
         grid.setVerticalSpacing(dp(18));
         grid.setPadding(0, dp(18), 0, dp(18));
         adapter = new BaseAdapter() {
@@ -284,6 +303,17 @@ public class MainActivity extends Activity {
 
     private void loadHome() {
         homeGrid.removeAllViews();
+        homeGrid.setOnDragListener((v, e) -> {
+            if (e.getAction() != DragEvent.ACTION_DROP) return true;
+            int from = (Integer) e.getLocalState();
+            v.post(() -> {
+                List<String> h = homeList();
+                h.add(h.remove(from));
+                saveHome(h);
+                loadHome();
+            });
+            return true;
+        });
         List<ResolveInfo> found = installed();
         List<String> items = homeList();
         int width = (getResources().getDisplayMetrics().widthPixels - dp(28)) / 4;
@@ -302,12 +332,39 @@ public class MainActivity extends Activity {
                 c.setOnClickListener(v -> launch(item));
             }
             c.setPadding(0, 0, 0, dp(18));
-            c.setOnLongClickListener(v -> {
-                homeMenu(v, index, folder, found);
+            c.setOnLongClickListener(v -> v.startDragAndDrop(
+                    null, new View.DragShadowBuilder(v), index, 0));
+            c.setOnDragListener((v, e) -> {
+                if (e.getAction() != DragEvent.ACTION_DROP) return true;
+                int from = (Integer) e.getLocalState();
+                float x = e.getX() / v.getWidth();
+                v.post(() -> {
+                    if (from == index) homeMenu(v, index, folder, found);
+                    else drop(from, index, x);
+                });
                 return true;
             });
             homeGrid.addView(c, new ViewGroup.LayoutParams(width, -2));
         }
+    }
+
+    private void drop(int from, int to, float x) {
+        List<String> h = homeList();
+        String moved = h.get(from);
+        String target = h.get(to);
+        boolean merge = x > 0.25f && x < 0.75f && !moved.contains("|")
+                && target.split("[|]").length < 9;
+        if (merge) {
+            h.set(to, target + "|" + moved);
+            h.remove(from);
+        } else {
+            int place = x > 0.5f ? to + 1 : to;
+            if (from < place) place--;
+            h.remove(from);
+            h.add(place, moved);
+        }
+        saveHome(h);
+        loadHome();
     }
 
     private View folderCell(List<ResolveInfo> found, String item) {
@@ -395,6 +452,104 @@ public class MainActivity extends Activity {
         d.show();
     }
 
+    private void settingsMenu() {
+        String[] options = {"Wallpaper", "Widget lagao", "Widget hatao",
+                "Icon size", "Drawer grid 4 / 5", "Hidden apps wapas"};
+        new AlertDialog.Builder(this).setTitle("MRJD Settings")
+                .setItems(options, (d, i) -> {
+            if (i == 0) {
+                startActivity(Intent.createChooser(
+                        new Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"));
+            } else if (i == 1) {
+                pickWidget();
+            } else if (i == 2) {
+                saveWidget(0);
+            } else if (i == 3) {
+                int size = prefs.getInt("icon", 54);
+                prefs.edit().putInt("icon", size >= 62 ? 46 : size + 8).apply();
+                recreate();
+            } else if (i == 4) {
+                prefs.edit().putInt("cols", prefs.getInt("cols", 4) == 4 ? 5 : 4).apply();
+                recreate();
+            } else {
+                prefs.edit().remove("hidden").apply();
+                loadApps();
+            }
+        }).show();
+    }
+
+    private void pickWidget() {
+        AppWidgetManager manager = AppWidgetManager.getInstance(this);
+        List<AppWidgetProviderInfo> list = manager.getInstalledProviders();
+        String[] names = new String[list.size()];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = list.get(i).loadLabel(getPackageManager());
+        }
+        new AlertDialog.Builder(this).setTitle("Widget").setItems(names, (d, i) -> {
+            int id = host.allocateAppWidgetId();
+            prefs.edit().putInt("pending", id).apply();
+            if (manager.bindAppWidgetIdIfAllowed(id, list.get(i).provider)) {
+                configure(id);
+            } else {
+                Intent ask = new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND);
+                ask.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
+                ask.putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, list.get(i).provider);
+                startActivityForResult(ask, 1);
+            }
+        }).show();
+    }
+
+    private void configure(int id) {
+        AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id);
+        if (info != null && info.configure != null) {
+            try {
+                host.startAppWidgetConfigureActivityForResult(this, id, 0, 2, null);
+                return;
+            } catch (Exception e) {
+                Toast.makeText(this, "Widget setup nahi khula", Toast.LENGTH_SHORT).show();
+            }
+        }
+        saveWidget(id);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        int id = prefs.getInt("pending", 0);
+        if (result != RESULT_OK) host.deleteAppWidgetId(id);
+        else if (request == 1) configure(id);
+        else saveWidget(id);
+    }
+
+    private void saveWidget(int id) {
+        int old = prefs.getInt("widget", 0);
+        if (old != 0 && old != id) host.deleteAppWidgetId(old);
+        prefs.edit().putInt("widget", id).apply();
+        loadWidget();
+    }
+
+    private void loadWidget() {
+        widgetBox.removeAllViews();
+        int id = prefs.getInt("widget", 0);
+        AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(id);
+        if (info == null) return;
+        widgetBox.addView(host.createView(this, id, info),
+                new LinearLayout.LayoutParams(-1, dp(140)));
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        host.startListening();
+        loadWidget();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        host.stopListening();
+    }
+
     private void openDrawer(boolean open) {
         search.setText("");
         drawer.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -421,6 +576,12 @@ public class MainActivity extends Activity {
         all.clear();
         for (ResolveInfo r : found) {
             if (!hidden.contains(pkg(r)) && !pkg(r).equals(getPackageName())) all.add(r);
+        }
+        notified.clear();
+        if (NotifService.instance != null) {
+            for (StatusBarNotification n : NotifService.instance.getActiveNotifications()) {
+                if (!n.isOngoing()) notified.add(n.getPackageName());
+            }
         }
         filter();
         loadDock();
