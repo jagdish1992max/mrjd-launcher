@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
     private LinearLayout widgetBox;
     private AppWidgetHost host;
     private FrameLayout wheel;
-    private TextView handle;
+    private TextView handle, note;
     private String letter = "";
     private final Set<String> notified = new HashSet<>();
 
@@ -125,6 +125,16 @@ public class MainActivity extends Activity {
         home.addView(clock("EEEE, d MMMM", 16));
         widgetBox = new LinearLayout(this);
         home.addView(widgetBox, new LinearLayout.LayoutParams(-1, -2));
+        note = text("", 16);
+        note.setGravity(Gravity.START);
+        note.setBackground(glass(24));
+        note.setPadding(dp(18), dp(14), dp(18), dp(14));
+        note.setMaxLines(6);
+        note.setOnClickListener(v -> editNote());
+        LinearLayout.LayoutParams noteAt = new LinearLayout.LayoutParams(-1, -2);
+        noteAt.topMargin = dp(16);
+        home.addView(note, noteAt);
+        showNote();
         homeGrid = new GridLayout(this);
         homeGrid.setColumnCount(4);
         homeGrid.setPadding(0, dp(24), 0, 0);
@@ -492,7 +502,7 @@ public class MainActivity extends Activity {
 
     private void settingsMenu() {
         String[] options = {"Wallpaper", "Widget lagao", "Widget hatao",
-                "Icon size", "Drawer grid 4 / 5", "Hidden apps wapas", "Wheel left / right"};
+                "Icon size", "Drawer grid 4 / 5", "Hidden apps wapas", "Wheel left / right", "Note likho"};
         new AlertDialog.Builder(this).setTitle("MRJD Settings")
                 .setItems(options, (d, i) -> {
             if (i == 0) {
@@ -512,9 +522,11 @@ public class MainActivity extends Activity {
             } else if (i == 5) {
                 prefs.edit().remove("hidden").apply();
                 loadApps();
-            } else {
+            } else if (i == 6) {
                 prefs.edit().putBoolean("left", !prefs.getBoolean("left", false)).apply();
                 recreate();
+            } else {
+                editNote();
             }
         }).show();
     }
@@ -589,6 +601,27 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         host.stopListening();
+    }
+
+    private void showNote() {
+        String saved = prefs.getString("note", "");
+        note.setText(saved);
+        note.setVisibility(saved.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void editNote() {
+        EditText input = new EditText(this);
+        input.setText(prefs.getString("note", ""));
+        input.setHint("- Milk\n- Bread");
+        input.setMinLines(4);
+        input.setGravity(Gravity.TOP);
+        new AlertDialog.Builder(this).setTitle("Note").setView(input)
+                .setPositiveButton("Save", (d, w) -> {
+                    prefs.edit().putString("note", input.getText().toString().trim()).apply();
+                    showNote();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private int side() {
