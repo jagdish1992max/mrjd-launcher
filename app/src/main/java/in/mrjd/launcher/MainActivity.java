@@ -28,6 +28,9 @@ public class MainActivity extends Activity {
     private GridLayout homeGrid;
     private LinearLayout widgetBox;
     private AppWidgetHost host;
+    private FrameLayout wheel;
+    private TextView handle;
+    private String letter = "";
     private final Set<String> notified = new HashSet<>();
 
     private int dp(int v) {
@@ -193,23 +196,58 @@ public class MainActivity extends Activity {
         });
 
         drawer.addView(search, new LinearLayout.LayoutParams(-1, -2));
-        drawer.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout row = new LinearLayout(this);
+        row.addView(grid, new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.VERTICAL);
+        String letters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        for (char ch : letters.toCharArray()) {
+            strip.addView(text(String.valueOf(ch), 11),
+                    new LinearLayout.LayoutParams(-1, 0, 1));
+        }
+        strip.setOnTouchListener((v, e) -> {
+            int i = (int) (e.getY() / v.getHeight() * letters.length());
+            i = Math.max(0, Math.min(letters.length() - 1, i));
+            letter = i == 0 ? "" : letters.substring(i, i + 1);
+            filter();
+            return true;
+        });
+        row.addView(strip, new LinearLayout.LayoutParams(dp(24), -1));
+        drawer.addView(row, new LinearLayout.LayoutParams(-1, 0, 1));
 
         FrameLayout root = new FrameLayout(this);
         root.addView(home);
         root.addView(drawer);
+
+        handle = text("◉", 22);
+        handle.setBackground(glass(28));
+        handle.setOnClickListener(v -> showWheel());
+        root.addView(handle, new FrameLayout.LayoutParams(dp(56), dp(56),
+                side() | Gravity.CENTER_VERTICAL));
+        wheel = new FrameLayout(this);
+        wheel.setBackgroundColor(0x99000000);
+        wheel.setVisibility(View.GONE);
+        wheel.setOnClickListener(v -> wheel.setVisibility(View.GONE));
+        root.addView(wheel);
         setContentView(root);
     }
 
     private void menu(View v, String p) {
         PopupMenu m = new PopupMenu(this, v);
         m.getMenu().add("Home pe add");
+        m.getMenu().add("Wheel mein add");
         m.getMenu().add("Dock mein add");
         m.getMenu().add("Hide");
         m.getMenu().add("App info");
         m.setOnMenuItemClickListener(item -> {
             String choice = item.getTitle().toString();
-            if (choice.equals("Home pe add")) {
+            if (choice.equals("Wheel mein add")) {
+                List<String> list = wheelList();
+                if (!list.contains(p) && list.size() < 7) list.add(p);
+                else Toast.makeText(this, "Already hai ya wheel full hai",
+                        Toast.LENGTH_SHORT).show();
+                prefs.edit().putString("wheel", String.join(",", list)).apply();
+            } else if (choice.equals("Home pe add")) {
                 List<String> h = homeList();
                 if (!h.contains(p) && h.size() < 16) h.add(p);
                 else Toast.makeText(this, "Already hai ya home full hai",
@@ -454,7 +492,7 @@ public class MainActivity extends Activity {
 
     private void settingsMenu() {
         String[] options = {"Wallpaper", "Widget lagao", "Widget hatao",
-                "Icon size", "Drawer grid 4 / 5", "Hidden apps wapas"};
+                "Icon size", "Drawer grid 4 / 5", "Hidden apps wapas", "Wheel left / right"};
         new AlertDialog.Builder(this).setTitle("MRJD Settings")
                 .setItems(options, (d, i) -> {
             if (i == 0) {
@@ -471,9 +509,12 @@ public class MainActivity extends Activity {
             } else if (i == 4) {
                 prefs.edit().putInt("cols", prefs.getInt("cols", 4) == 4 ? 5 : 4).apply();
                 recreate();
-            } else {
+            } else if (i == 5) {
                 prefs.edit().remove("hidden").apply();
                 loadApps();
+            } else {
+                prefs.edit().putBoolean("left", !prefs.getBoolean("left", false)).apply();
+                recreate();
             }
         }).show();
     }
@@ -550,7 +591,60 @@ public class MainActivity extends Activity {
         host.stopListening();
     }
 
+    private int side() {
+        return prefs.getBoolean("left", false) ? Gravity.LEFT : Gravity.RIGHT;
+    }
+
+    private List<String> wheelList() {
+        List<String> list = new ArrayList<>(
+                Arrays.asList(prefs.getString("wheel", "").split(",")));
+        list.remove("");
+        return list;
+    }
+
+    private void showWheel() {
+        wheel.removeAllViews();
+        List<String> list = wheelList();
+        if (list.isEmpty()) {
+            Toast.makeText(this, "App long-press karke Wheel mein add karo",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        List<ResolveInfo> found = installed();
+        boolean left = prefs.getBoolean("left", false);
+        int size = dp(76);
+        int radius = dp(140);
+        for (int i = 0; i < list.size(); i++) {
+            String p = list.get(i);
+            ResolveInfo r = find(found, p);
+            if (r == null) continue;
+            double angle = Math.PI * (i + 0.5) / list.size() - Math.PI / 2;
+            int x = (int) (radius * Math.cos(angle));
+            int y = (int) (radius * Math.sin(angle));
+            View c = cell(r, true);
+            c.setOnClickListener(v -> {
+                wheel.setVisibility(View.GONE);
+                launch(p);
+            });
+            c.setOnLongClickListener(v -> {
+                List<String> now = wheelList();
+                now.remove(p);
+                prefs.edit().putString("wheel", String.join(",", now)).apply();
+                wheel.setVisibility(View.GONE);
+                return true;
+            });
+            FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(size, size);
+            at.leftMargin = left ? x : home.getWidth() - x - size;
+            at.topMargin = home.getHeight() / 2 + y - size / 2;
+            wheel.addView(c, at);
+        }
+        wheel.setVisibility(View.VISIBLE);
+    }
+
     private void openDrawer(boolean open) {
+        letter = "";
+        wheel.setVisibility(View.GONE);
+        handle.setVisibility(open ? View.GONE : View.VISIBLE);
         search.setText("");
         drawer.setVisibility(open ? View.VISIBLE : View.GONE);
         home.setVisibility(open ? View.GONE : View.VISIBLE);
@@ -592,7 +686,9 @@ public class MainActivity extends Activity {
         String q = search.getText().toString().toLowerCase();
         shown.clear();
         for (ResolveInfo r : all) {
-            if (r.loadLabel(getPackageManager()).toString().toLowerCase().contains(q)) {
+            if (r.loadLabel(getPackageManager()).toString().toLowerCase().contains(q)
+                    && r.loadLabel(getPackageManager()).toString()
+                            .toUpperCase().startsWith(letter)) {
                 shown.add(r);
             }
         }
